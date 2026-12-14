@@ -57,6 +57,33 @@ const STRINGS = {
         computingShadows: 'Computing shadows…',
         doneViewshed: 'Done. Peak elevation: {elev} m (auto-detected from DEM + 50 m buffer)',
         doneViewshedManual: 'Done. Peak elevation: {elev} m (set manually)',
+        modeMulti: 'Multiple Peaks',
+        modeStats: 'Sun Statistics',
+        multiLabel: 'Click the map or pick peaks (max. {max})',
+        multiRemove: 'Remove point',
+        multiClear: 'Remove all points',
+        multiFull: 'At most {max} points – remove one first.',
+        multiFilterLabel: 'Show places that see',
+        multiAtLeast: 'At least {n}',
+        legendMulti: 'Peaks visible:',
+        doneMulti: 'Done. The colour shows how many of your points are visible.',
+        statsPeriodLabel: 'Period',
+        statsFrom: 'From',
+        statsTo: 'To',
+        statsTimeLabel: 'Time of day (your local time)',
+        statsHint: 'Calculates the area currently on screen. Zoom in for more detail.',
+        statsCompute: 'Calculate sun map',
+        statsPreset_today: 'Today',
+        statsPreset_month: 'This month',
+        statsPreset_summer: 'Summer (Jun–Aug)',
+        statsPreset_winter: 'Winter (Dec–Feb)',
+        statsPreset_year: 'Whole year',
+        statsPreset_custom: 'Own dates',
+        statsBadInput: 'Choose two dates, and an end time later than the start time.',
+        computingSunStats: 'Calculating sun hours…',
+        doneSunStats: 'Done ({days} days). Click the map for the hours at a spot.',
+        legendStats: 'Sun per day (average)',
+        statsPopup: '{perDay} h of sun per day<br>about {total} h in the whole period',
         doneShadow: 'Done. Sun: {az}° az, {alt}° alt',
         sunLoadingTiles: 'Sun: {az}° az, {alt}° alt – loading tiles…',
         sunBelowHorizon: 'Sun is below the horizon – everything is in shadow.',
@@ -117,6 +144,33 @@ const STRINGS = {
         computingShadows: 'Berechne Schatten…',
         doneViewshed: 'Fertig. Gipfelhöhe: {elev} m (automatisch erkannt aus DEM + 50 m Puffer)',
         doneViewshedManual: 'Fertig. Gipfelhöhe: {elev} m (manuell gesetzt)',
+        modeMulti: 'Mehrere Gipfel',
+        modeStats: 'Sonnenstatistik',
+        multiLabel: 'Karte klicken oder Gipfel wählen (max. {max})',
+        multiRemove: 'Punkt entfernen',
+        multiClear: 'Alle Punkte entfernen',
+        multiFull: 'Höchstens {max} Punkte – entferne zuerst einen.',
+        multiFilterLabel: 'Orte zeigen mit Sicht auf',
+        multiAtLeast: 'Mindestens {n}',
+        legendMulti: 'Sichtbare Gipfel:',
+        doneMulti: 'Fertig. Die Farbe zeigt, wie viele deiner Punkte sichtbar sind.',
+        statsPeriodLabel: 'Zeitraum',
+        statsFrom: 'Von',
+        statsTo: 'Bis',
+        statsTimeLabel: 'Tageszeit (deine Ortszeit)',
+        statsHint: 'Berechnet den aktuellen Kartenausschnitt. Für mehr Details hineinzoomen.',
+        statsCompute: 'Sonnenkarte berechnen',
+        statsPreset_today: 'Heute',
+        statsPreset_month: 'Dieser Monat',
+        statsPreset_summer: 'Sommer (Jun–Aug)',
+        statsPreset_winter: 'Winter (Dez–Feb)',
+        statsPreset_year: 'Ganzes Jahr',
+        statsPreset_custom: 'Eigene Daten',
+        statsBadInput: 'Wähle zwei Daten und eine Endzeit nach der Startzeit.',
+        computingSunStats: 'Berechne Sonnenstunden…',
+        doneSunStats: 'Fertig ({days} Tage). Klicke die Karte für die Stunden an einem Ort.',
+        legendStats: 'Sonne pro Tag (Mittel)',
+        statsPopup: '{perDay} h Sonne pro Tag<br>rund {total} h im ganzen Zeitraum',
         doneShadow: 'Fertig. Sonne: {az}° Az, {alt}° Höhe',
         sunLoadingTiles: 'Sonne: {az}° Az, {alt}° Höhe – lade Kacheln…',
         sunBelowHorizon: 'Die Sonne steht unter dem Horizont – alles liegt im Schatten.',
@@ -541,7 +595,7 @@ map.addControl(new FeedbackControl());
 // ---------------------------------------------------------------------------
 
 let mapLegendEl = null;
-let currentLegendKind = null; // 'vis' | 'shadow' | null, for re-translating on language switch
+let currentLegendKind = null; // 'vis' | 'shadow' | 'multi' | 'stats', for re-translating on language switch
 
 const LEGEND_SWATCH = {
     vis: 'rgba(12,130,45,0.86)',
@@ -551,10 +605,8 @@ const LEGEND_SWATCH = {
 const MapLegendControl = L.Control.extend({
     options: { position: 'topright' },
     onAdd: function () {
-        const el = L.DomUtil.create('div', 'map-legend');
-        el.innerHTML = '<span class="map-legend-swatch"></span><span class="map-legend-text"></span>';
-        mapLegendEl = el;
-        return el;
+        mapLegendEl = L.DomUtil.create('div', 'map-legend');
+        return mapLegendEl;
     }
 });
 map.addControl(new MapLegendControl());
@@ -562,8 +614,11 @@ map.addControl(new MapLegendControl());
 function showMapLegend(kind) {
     currentLegendKind = kind;
     if (!mapLegendEl) return;
-    mapLegendEl.querySelector('.map-legend-swatch').style.background = LEGEND_SWATCH[kind];
-    mapLegendEl.querySelector('.map-legend-text').textContent = t(kind === 'vis' ? 'legendVis' : 'legendShadow');
+    if (kind === 'multi') mapLegendEl.innerHTML = multiLegendHtml();
+    else if (kind === 'stats') mapLegendEl.innerHTML = statsLegendHtml();
+    else mapLegendEl.innerHTML =
+        `<span class="map-legend-swatch" style="background:${LEGEND_SWATCH[kind]}"></span>` +
+        `<span>${t(kind === 'vis' ? 'legendVis' : 'legendShadow')}</span>`;
     mapLegendEl.style.display = 'flex';
 }
 
@@ -580,20 +635,50 @@ function hideMapLegend() {
 // (computeViewshed/computeShadow both just no-op without it), so keep them
 // visibly disabled until then rather than letting people click into a mode
 // with nothing to show yet.
+// Mode -> its button and its panel section.
+const MODES = {
+    visibility: { button: 'btn-visibility', section: 'section-vis' },
+    shadow:     { button: 'btn-shadow',     section: 'section-shad' },
+    multi:      { button: 'btn-multi',      section: 'section-multi' },
+    stats:      { button: 'btn-stats-mode', section: 'section-stats' },
+};
+
 function updateModeButtonsAvailability() {
-    document.getElementById('btn-visibility').disabled = !tilesReady;
-    document.getElementById('btn-shadow').disabled = !tilesReady;
+    for (const { button } of Object.values(MODES))
+        document.getElementById(button).disabled = !tilesReady;
 }
 updateModeButtonsAvailability();
 
+// Stops whatever is computing or about to, so no result can land in a mode
+// it doesn't belong to.
+function stopComputations() {
+    abandonInFlightViewshed();
+    clearTimeout(shadowRecomputeTimer);
+    shadowToken++;
+    if (shadowWorker) { shadowWorker.terminate(); shadowWorker = null; }
+    document.getElementById('btn-cancel').style.display = 'none';
+    setStatus('idle', null, 0);
+}
+
 function setMode(mode) {
-    clearTimeout(heightTimer);
+    stopComputations();
+    map.closePopup();
     currentMode = mode;
-    document.getElementById('btn-visibility').classList.toggle('active', mode === 'visibility');
-    document.getElementById('btn-shadow').classList.toggle('active', mode === 'shadow');
-    document.getElementById('section-vis').style.display  = mode === 'visibility' ? 'flex' : 'none';
-    document.getElementById('section-shad').style.display = mode === 'shadow'     ? 'flex' : 'none';
+    for (const [name, { button, section }] of Object.entries(MODES)) {
+        document.getElementById(button).classList.toggle('active', name === mode);
+        document.getElementById(section).style.display = name === mode ? 'flex' : 'none';
+    }
+    // The main button stays tinted while its sub-mode is active.
+    document.getElementById('btn-visibility').classList.toggle('parent-active', mode === 'multi');
+    document.getElementById('btn-shadow').classList.toggle('parent-active', mode === 'stats');
     if (mode === 'shadow' && window.resyncDateTimeWheels) window.resyncDateTimeWheels();
+
+    // The single-peak marker would be confused with the numbered ones.
+    if (visMarker) {
+        if (mode === 'multi') map.removeLayer(visMarker);
+        else visMarker.addTo(map);
+    }
+    if (mode !== 'multi') leaveMultiMode();
 
     // The other mode's overlay would otherwise linger on screen looking like
     // it belongs to the mode just switched into (most noticeable switching
@@ -601,6 +686,8 @@ function setMode(mode) {
     // auto-compute below).
     clearOverlay();
 
+    if (mode === 'multi') { enterMultiMode(); return; }
+    if (mode === 'stats') { enterStatsMode(); return; }
     if (!tilesReady || overlaySuppressed) return;
     if (mode === 'visibility' && selectedPeak) computeViewshed();
     if (mode === 'shadow') computeShadow();
@@ -654,8 +741,10 @@ function abandonInFlightViewshed() {
 }
 
 function onMapClick(e) {
-    if (currentMode !== 'visibility') return;
     const { lat, lng } = e.latlng;
+    if (currentMode === 'multi') { addMultiPeak({ lat, lon: lng }); return; }
+    if (currentMode === 'stats') { showStatsAt(e.latlng); return; }
+    if (currentMode !== 'visibility') return;
     abandonInFlightViewshed();
     selectedPeak = { lat, lon: lng };
     overlaySuppressed = false; // picking a new location is a deliberate new trigger
@@ -684,7 +773,7 @@ function selectPreset(key) {
     if (!peak) return;
 
     abandonInFlightViewshed();
-    selectedPeak = { lat: peak.lat, lon: peak.lon };
+    selectedPeak = { lat: peak.lat, lon: peak.lon, name: peak.name };
     overlaySuppressed = false; // picking a new location is a deliberate new trigger
 
     if (visMarker) map.removeLayer(visMarker);
@@ -751,11 +840,17 @@ function resetHeight() {
 }
 window.resetHeight = resetHeight;
 
-// Typed value, e.g. "4017", "4017 m" or "4'017" – anything else is reverted.
-function onHeightInput(text) {
+// Typed value, e.g. "4017", "4017 m" or "4'017" – null for anything else.
+function parseHeight(text) {
     const digits = text.replace(/[\s'’]|m$/gi, '');
+    return /^\d{1,5}$/.test(digits) ? Number(digits) : null;
+}
+
+// Anything unreadable is reverted to the current height.
+function onHeightInput(text) {
+    const metres = parseHeight(text);
     const h = currentHeight();
-    if (h != null && /^\d{1,5}$/.test(digits) && Number(digits) !== h) setHeightOverride(Number(digits));
+    if (h != null && metres != null && metres !== h) setHeightOverride(metres);
     else updateHeightControls();
 }
 window.onHeightInput = onHeightInput;
@@ -956,7 +1051,9 @@ async function downloadElevationData() {
     // onboarding case: nothing selected yet in visibility mode defaults to
     // Eiger as a working example (selectPreset triggers its own
     // compute once tilesReady, so this doesn't need to call it directly).
-    if (currentMode === 'visibility') {
+    if (currentMode === 'multi') {
+        computeMulti();
+    } else if (currentMode === 'visibility') {
         if (selectedPeak) computeViewshed();
         else {
             document.getElementById('peak-select').value = 'eiger';
@@ -1639,6 +1736,8 @@ function applyTranslations() {
         `<strong>${t('modeVisibilityBold')}</strong>${modeSep}${t('modeVisibilitySuffix')}`;
     document.getElementById('btn-shadow').innerHTML =
         `<strong>${t('modeShadowBold')}</strong>${modeSep}${t('modeShadowSuffix')}`;
+    document.getElementById('btn-multi').textContent = t('modeMulti');
+    document.getElementById('btn-stats-mode').textContent = t('modeStats');
 
     document.getElementById('label-pick-peak').textContent = t('pickPeakLabel');
     document.getElementById('peak-select-placeholder').textContent = t('choosePeak');
@@ -1692,6 +1791,9 @@ function setLang(newLang) {
     lang = newLang;
     localStorage.setItem('vf_lang', lang);
     applyTranslations();
+    applyMultiTranslations();
+    applyStatsTranslations();
+    map.closePopup();
 }
 window.setLang = setLang;
 
