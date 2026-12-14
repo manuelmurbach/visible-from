@@ -14,11 +14,11 @@ const MULTI_COLORS = [
     [ 29,  42, 138, 230],
 ];
 
-let multiPeaks    = [];   // { lat, lon, name, elevOverride, autoElev, marker }
+let multiPeaks    = [];   // { lat, lon, name, officialElev, elevOverride, autoElev, marker }
 let multiResult   = null; // { counts, width, height, bounds, total }
 let multiMinCount = 1;    // only paint places that see at least this many
 
-function addMultiPeak({ lat, lon, name, elevOverride = null, autoElev = null }) {
+function addMultiPeak({ lat, lon, name, officialElev = null, elevOverride = null, autoElev = null }) {
     if (multiPeaks.some(p => p.lat === lat && p.lon === lon)) return;
     if (multiPeaks.length >= MULTI_MAX_POINTS) {
         setStatus('multiFull', { max: MULTI_MAX_POINTS }, null);
@@ -27,7 +27,7 @@ function addMultiPeak({ lat, lon, name, elevOverride = null, autoElev = null }) 
     const marker = L.marker([lat, lon]);
     if (currentMode === 'multi') marker.addTo(map);
     multiPeaks.push({ lat, lon, name: name || `${lat.toFixed(4)}, ${lon.toFixed(4)}`,
-                      elevOverride, autoElev, marker });
+                      officialElev, elevOverride, autoElev: officialElev ?? autoElev, marker });
     multiChanged();
 }
 
@@ -48,7 +48,7 @@ window.clearMultiPeaks = clearMultiPeaks;
 function selectMultiPreset(key) {
     const peak = PEAK_PRESETS[key];
     document.getElementById('multi-select').value = '';
-    if (peak) addMultiPeak({ lat: peak.lat, lon: peak.lon, name: peak.name });
+    if (peak) addMultiPeak({ lat: peak.lat, lon: peak.lon, name: peak.name, officialElev: peak.elev });
 }
 window.selectMultiPreset = selectMultiPreset;
 
@@ -205,7 +205,7 @@ async function computeMulti() {
         if (d.type === 'progress') {
             setStatus(d.key, null, 30 + d.percent * 0.7);
         } else if (d.type === 'multiResult') {
-            peaks.forEach((p, i) => { p.autoElev = Math.round(d.autoElevs[i]); });
+            peaks.forEach((p, i) => { p.autoElev = p.officialElev ?? Math.round(d.autoElevs[i]); });
             multiResult = { counts: new Uint8Array(d.buffer), width: d.width, height: d.height,
                             bounds: d.bounds, total: peaks.length };
             // Don't rebuild the list under someone who is typing in it.
@@ -221,7 +221,7 @@ async function computeMulti() {
         {
             elev: mosaic.elev.buffer, pw: mosaic.pw, ph: mosaic.ph,
             xtMin, ytMin, xtMax, ytMax,
-            peaks: peaks.map(p => ({ lat: p.lat, lon: p.lon, elevOverride: p.elevOverride })),
+            peaks: peaks.map(p => ({ lat: p.lat, lon: p.lon, elevOverride: p.elevOverride ?? p.officialElev })),
             subsample: mosaic.subsample, outSize: CONFIG.outSize,
         },
         [mosaic.elev.buffer]

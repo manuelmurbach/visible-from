@@ -32,7 +32,7 @@ const STRINGS = {
         heightLabel: 'Height of selected point in metres',
         heightLower: 'Lower by {step} m',
         heightRaise: 'Raise by {step} m',
-        heightReset: 'Back to auto-detected height',
+        heightReset: 'Back to the starting height',
         dateTimeLabel: 'Date & Time (your local time)',
         wheelHint: 'Swipe, drag or scroll a wheel to change it. Double-tap/click to jump to now.',
         idle: '',
@@ -57,6 +57,7 @@ const STRINGS = {
         computingShadows: 'Computing shadows…',
         doneViewshed: 'Done. Peak elevation: {elev} m (auto-detected from DEM + 50 m buffer)',
         doneViewshedManual: 'Done. Peak elevation: {elev} m (set manually)',
+        doneViewshedOfficial: 'Done. Peak elevation: {elev} m (official summit height)',
         modeMulti: 'Multiple Peaks',
         modeStats: 'Sun Statistics',
         multiLabel: 'Click the map or pick peaks (max. {max})',
@@ -119,7 +120,7 @@ const STRINGS = {
         heightLabel: 'Höhe des gewählten Punkts in Metern',
         heightLower: '{step} m tiefer',
         heightRaise: '{step} m höher',
-        heightReset: 'Zurück zur automatisch erkannten Höhe',
+        heightReset: 'Zurück zum Startwert',
         dateTimeLabel: 'Datum & Zeit (deine Ortszeit)',
         wheelHint: 'Wische, ziehe oder scrolle an einem Rad, um es zu ändern. Doppeltippen/-klicken springt zu jetzt.',
         idle: '',
@@ -144,6 +145,7 @@ const STRINGS = {
         computingShadows: 'Berechne Schatten…',
         doneViewshed: 'Fertig. Gipfelhöhe: {elev} m (automatisch erkannt aus DEM + 50 m Puffer)',
         doneViewshedManual: 'Fertig. Gipfelhöhe: {elev} m (manuell gesetzt)',
+        doneViewshedOfficial: 'Fertig. Gipfelhöhe: {elev} m (offizielle Gipfelhöhe)',
         modeMulti: 'Mehrere Gipfel',
         modeStats: 'Sonnenstatistik',
         multiLabel: 'Karte klicken oder Gipfel wählen (max. {max})',
@@ -773,7 +775,10 @@ function selectPreset(key) {
     if (!peak) return;
 
     abandonInFlightViewshed();
-    selectedPeak = { lat: peak.lat, lon: peak.lon, name: peak.name };
+    // Listed peaks start from their official summit height – the DEM smooths
+    // sharp summits, so auto-detection can be well off.
+    selectedPeak = { lat: peak.lat, lon: peak.lon, name: peak.name,
+                     officialElev: peak.elev, autoElev: peak.elev };
     overlaySuppressed = false; // picking a new location is a deliberate new trigger
 
     if (visMarker) map.removeLayer(visMarker);
@@ -792,8 +797,8 @@ function selectPreset(key) {
 window.selectPreset = selectPreset;
 
 // ---------------------------------------------------------------------------
-// Height of the selected point – auto-detected by the viewshed worker, but
-// adjustable afterwards since the DEM-based guess can be too high or too low.
+// Height of the selected point – the official one for listed peaks, otherwise
+// auto-detected by the viewshed worker; adjustable afterwards either way.
 // Stored on selectedPeak itself (autoElev / elevOverride), so picking another
 // point automatically starts from its own auto value again.
 // ---------------------------------------------------------------------------
@@ -819,7 +824,7 @@ function updateHeightControls() {
     document.getElementById('btn-height-reset').hidden = selectedPeak?.elevOverride == null;
 }
 
-// metres = null returns to the auto-detected height.
+// metres = null returns to the starting height.
 function setHeightOverride(metres) {
     abandonInFlightViewshed(); // its result would be for the old height
     selectedPeak.elevOverride =
@@ -1121,11 +1126,12 @@ async function computeViewshed() {
             setStatus(d.key, null, 30 + d.percent * 0.7);
         } else if (d.type === 'result') {
             applyResult(d);
-            peak.autoElev = Math.round(d.autoPeakElev);
+            peak.autoElev = peak.officialElev ?? Math.round(d.autoPeakElev);
             // Don't overwrite a value the user is in the middle of typing.
             if (document.activeElement !== document.getElementById('peak-elev')) updateHeightControls();
-            setStatus(peak.elevOverride == null ? 'doneViewshed' : 'doneViewshedManual',
-                { elev: Math.round(d.peakElev) }, 100);
+            const source = peak.elevOverride != null ? 'doneViewshedManual'
+                : peak.officialElev != null ? 'doneViewshedOfficial' : 'doneViewshed';
+            setStatus(source, { elev: Math.round(d.peakElev) }, 100);
             document.getElementById('btn-cancel').style.display = 'none';
         } else if (d.type === 'error') {
             setStatus('workerError', { message: d.message }, 0);
@@ -1137,7 +1143,7 @@ async function computeViewshed() {
         {
             elev: mosaic.elev.buffer, pw: mosaic.pw, ph: mosaic.ph,
             xtMin, ytMin, xtMax, ytMax,
-            peakLat: lat, peakLon: lon, peakElevOverride: peak.elevOverride,
+            peakLat: lat, peakLon: lon, peakElevOverride: peak.elevOverride ?? peak.officialElev,
             subsample: mosaic.subsample, outSize: cfg.outSize
         },
         [mosaic.elev.buffer]
